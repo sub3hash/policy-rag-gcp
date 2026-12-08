@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from google.adk.agents import Agent
+from google.adk.models.google_llm import Gemini
 from google.genai import types
 
 from app.config import get_settings
@@ -71,7 +72,15 @@ def search_policies(query: str) -> dict:
 
 root_agent = Agent(
     name="policy_agent",
-    model=settings.chat_model,
+    # Vertex AI settings passed in code, so the model never depends on shell env vars.
+    model=Gemini(
+        model=settings.chat_model,
+        client_kwargs={
+            "vertexai": True,
+            "project": settings.project,
+            "location": settings.location,
+        },
+    ),
     description="Answers questions about Nimbus Tech company policies with citations.",
     instruction=INSTRUCTION,
     tools=[search_policies],

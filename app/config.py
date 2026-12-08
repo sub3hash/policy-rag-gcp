@@ -6,10 +6,23 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Local runs: read .env from the repo root. Real environment variables win,
+# so Cloud Run settings are never overridden. No .env file -> no-op.
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
+
+# ADK builds its Gemini client from these environment variables, not from Settings.
+# Default to Vertex AI on the global endpoint, so a missing .env line can't make
+# ADK fall back to the Gemini API and fail with "No API key was provided".
+os.environ.setdefault("GOOGLE_GENAI_USE_VERTEXAI", "TRUE")
+os.environ.setdefault("GOOGLE_CLOUD_LOCATION", "global")
 
 
 def _env(name: str, default: str) -> str:
-    return os.getenv(name, default).strip()
+    return (os.getenv(name) or "").strip() or default  # empty value -> default
 
 
 @dataclass(frozen=True)

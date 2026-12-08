@@ -5,3 +5,4 @@ chromadb==1.5.9
 pypdf>=5.0,<7
 fastapi>=0.115
 uvicorn[standard]>=0.30
+python-dotenv>=1.0
