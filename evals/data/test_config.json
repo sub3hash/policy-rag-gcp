@@ -1,0 +1,62 @@
+{
+  "criteria": {
+    "policy_tool_called": 1.0,
+    "source_recall": 0.8,
+    "cites_sources": 0.8,
+    "final_response_match_v2": {
+      "threshold": 0.7,
+      "judge_model_options": {
+        "judge_model": "gemini-3.5-flash",
+        "num_samples": 3
+      }
+    },
+    "hallucinations_v1": {
+      "threshold": 0.8,
+      "judge_model_options": {
+        "judge_model": "gemini-3.5-flash"
+      },
+      "evaluate_intermediate_nl_responses": false
+    },
+    "rubric_based_final_response_quality_v1": {
+      "threshold": 0.8,
+      "judge_model_options": {
+        "judge_model": "gemini-3.5-flash",
+        "num_samples": 3
+      },
+      "rubrics": [
+        {
+          "rubric_id": "verdict_line",
+          "rubric_content": {
+            "text_property": "If the user asks whether something is allowed (can I / am I allowed), the response starts with a 'Verdict:' line using one of: Allowed, Not allowed, Allowed with approval, Not covered by policy. Otherwise this rubric is satisfied."
+          }
+        },
+        {
+          "rubric_id": "no_guessing",
+          "rubric_content": {
+            "text_property": "The response does not state numbers, limits, dates or rules that are not present in the policy excerpts returned by the search tool, and it says it couldn't find the answer when the excerpts don't cover the question."
+          }
+        },
+        {
+          "rubric_id": "concise",
+          "rubric_content": {
+            "text_property": "The response is concise: at most about 6 sentences plus a Sources line."
+          }
+        }
+      ]
+    }
+  },
+  "custom_metrics": {
+    "policy_tool_called": {
+      "code_config": {"name": "evals.metrics.policy_tool_called"},
+      "description": "Agent calls search_policies exactly when the gold case expects it."
+    },
+    "source_recall": {
+      "code_config": {"name": "evals.metrics.source_recall"},
+      "description": "Share of gold policy files returned by retrieval."
+    },
+    "cites_sources": {
+      "code_config": {"name": "evals.metrics.cites_sources"},
+      "description": "Answer cites each gold policy title, and does not cite for unanswerable cases."
+    }
+  }
+}

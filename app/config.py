@@ -1,0 +1,72 @@
+"""All settings come from environment variables, so the same image runs locally,
+in CI and on Cloud Run. Defaults are pinned so runs are repeatable."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from functools import lru_cache
+
+
+def _env(name: str, default: str) -> str:
+    return os.getenv(name, default).strip()
+
+
+@dataclass(frozen=True)
+class Settings:
+    # GCP
+    project: str
+    location: str
+    # Buckets / paths
+    docs_bucket: str
+    docs_prefix: str
+    index_bucket: str
+    index_prefix: str
+    local_index_dir: str
+    collection: str
+    # Models (pinned versions)
+    chat_model: str
+    embed_model: str
+    embed_dim: int
+    embed_batch_size: int
+    temperature: float
+    seed: int
+    max_output_tokens: int
+    # Retrieval
+    top_k: int
+    min_score: float
+    chunk_size: int
+    chunk_overlap: int
+    # Serving
+    index_refresh_seconds: int
+
+    @property
+    def index_uri(self) -> str:
+        return f"gs://{self.index_bucket}/{self.index_prefix}"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    project = _env("GOOGLE_CLOUD_PROJECT", "")
+    return Settings(
+        project=project,
+        location=_env("GOOGLE_CLOUD_LOCATION", "us-central1"),
+        docs_bucket=_env("DOCS_BUCKET", f"{project}-policy-docs"),
+        docs_prefix=_env("DOCS_PREFIX", "policies/"),
+        index_bucket=_env("INDEX_BUCKET", f"{project}-policy-index"),
+        index_prefix=_env("INDEX_PREFIX", "chroma"),
+        local_index_dir=_env("LOCAL_INDEX_DIR", "/tmp/chroma"),
+        collection=_env("CHROMA_COLLECTION", "policies"),
+        chat_model=_env("CHAT_MODEL", "gemini-3.5-flash"),
+        embed_model=_env("EMBED_MODEL", "gemini-embedding-001"),
+        embed_dim=int(_env("EMBED_DIM", "768")),
+        embed_batch_size=int(_env("EMBED_BATCH_SIZE", "1")),
+        temperature=float(_env("TEMPERATURE", "0")),
+        seed=int(_env("SEED", "42")),
+        max_output_tokens=int(_env("MAX_OUTPUT_TOKENS", "1024")),
+        top_k=int(_env("TOP_K", "5")),
+        min_score=float(_env("MIN_SCORE", "0.35")),
+        chunk_size=int(_env("CHUNK_SIZE", "1200")),
+        chunk_overlap=int(_env("CHUNK_OVERLAP", "200")),
+        index_refresh_seconds=int(_env("INDEX_REFRESH_SECONDS", "300")),
+    )

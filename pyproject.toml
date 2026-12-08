@@ -1,0 +1,22 @@
+# Tool configuration only. Dependencies live in requirements*.txt.
+[project]
+name = "policy-rag-gcp"
+version = "0.1.0"
+description = "RAG chat for checking IT company policies: Google ADK, Gemini on Vertex AI, Chroma, Cloud Storage, Cloud Run"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "eval: ADK agent evals; call Gemini on Vertex AI and need GCP credentials + a built index",
+]
+addopts = "-m 'not eval'"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
