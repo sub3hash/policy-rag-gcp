@@ -6,6 +6,13 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Local runs: read .env from the repo root. Real environment variables win,
+# so Cloud Run settings are never overridden. No .env file -> no-op.
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
 
 def _env(name: str, default: str) -> str:
