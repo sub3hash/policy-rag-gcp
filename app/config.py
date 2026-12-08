@@ -22,7 +22,7 @@ os.environ.setdefault("GOOGLE_CLOUD_LOCATION", "global")
 
 
 def _env(name: str, default: str) -> str:
-    return os.getenv(name, default).strip()
+    return (os.getenv(name) or "").strip() or default  # empty value -> default
 
 
 @dataclass(frozen=True)
