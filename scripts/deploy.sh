@@ -4,7 +4,8 @@
 set -euo pipefail
 
 PROJECT_ID="${PROJECT_ID:?set PROJECT_ID}"
-REGION="${REGION:-us-central1}"
+REGION="${REGION:-us-central1}"                # Cloud Run, buckets, embeddings
+MODEL_LOCATION="${MODEL_LOCATION:-global}"     # Gemini 3.x chat models are served from global/us/eu, not us-central1
 REPO="${REPO:-policy-rag}"
 DOCS_BUCKET="${DOCS_BUCKET:-${PROJECT_ID}-policy-docs}"
 INDEX_BUCKET="${INDEX_BUCKET:-${PROJECT_ID}-policy-index}"
@@ -14,7 +15,7 @@ ALLOW_PUBLIC="${ALLOW_PUBLIC:-false}"    # true = anyone with the URL can chat
 TAG="${TAG:-$(git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M%S)}"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO}/policy-rag:${TAG}"
 
-ENV_VARS="GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=${REGION},DOCS_BUCKET=${DOCS_BUCKET},INDEX_BUCKET=${INDEX_BUCKET}"
+ENV_VARS="GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=${MODEL_LOCATION},EMBED_LOCATION=${REGION},DOCS_BUCKET=${DOCS_BUCKET},INDEX_BUCKET=${INDEX_BUCKET}"
 
 echo "==> Building $IMAGE"
 gcloud builds submit --tag "$IMAGE" .

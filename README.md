@@ -93,6 +93,8 @@ Update policies at any time with `upload_docs.sh`, then wait for the nightly run
 | Health | `/healthz` liveness, `/readyz` returns 503 until an index is loaded (used as the startup probe) |
 | Sessions | in-memory per instance with Cloud Run session affinity. For strict multi-instance chat history, switch to ADK `DatabaseSessionService` (Cloud SQL) |
 
+`GOOGLE_CLOUD_LOCATION` is the Gemini endpoint and defaults to `global`, because `gemini-3.5-flash` isn't served from regions like `us-central1`. Embeddings use `EMBED_LOCATION` (default `us-central1`).
+
 Gemini 3 models are tuned for the default temperature. If you see odd output at `TEMPERATURE=0`, raise it and rely on the evals to check consistency.
 
 ## Evaluation

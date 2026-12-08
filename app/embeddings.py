@@ -26,7 +26,7 @@ class VertexEmbedder:
     def __init__(self, settings: Settings, client: genai.Client | None = None):
         self.s = settings
         self.client = client or genai.Client(
-            vertexai=True, project=settings.project, location=settings.location
+            vertexai=True, project=settings.project, location=settings.embed_location
         )
 
     def _embed(self, texts: Sequence[str], task_type: str) -> list[list[float]]:

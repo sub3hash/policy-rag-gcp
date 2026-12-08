@@ -42,7 +42,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GOOGLE_CLOUD_PROJECT: ${{ vars.GCP_PROJECT_ID }}
-      GOOGLE_CLOUD_LOCATION: ${{ vars.GCP_REGION || 'us-central1' }}
+      GOOGLE_CLOUD_LOCATION: global
+      EMBED_LOCATION: ${{ vars.GCP_REGION || 'us-central1' }}
       GOOGLE_GENAI_USE_VERTEXAI: "TRUE"
       LOCAL_INDEX_DIR: /tmp/chroma
       WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}

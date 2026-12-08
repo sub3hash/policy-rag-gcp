@@ -16,7 +16,8 @@ def _env(name: str, default: str) -> str:
 class Settings:
     # GCP
     project: str
-    location: str
+    location: str  # Gemini chat model endpoint (ADK reads GOOGLE_CLOUD_LOCATION)
+    embed_location: str  # embedding model endpoint
     # Buckets / paths
     docs_bucket: str
     docs_prefix: str
@@ -50,7 +51,8 @@ def get_settings() -> Settings:
     project = _env("GOOGLE_CLOUD_PROJECT", "")
     return Settings(
         project=project,
-        location=_env("GOOGLE_CLOUD_LOCATION", "us-central1"),
+        location=_env("GOOGLE_CLOUD_LOCATION", "global"),
+        embed_location=_env("EMBED_LOCATION", "us-central1"),
         docs_bucket=_env("DOCS_BUCKET", f"{project}-policy-docs"),
         docs_prefix=_env("DOCS_PREFIX", "policies/"),
         index_bucket=_env("INDEX_BUCKET", f"{project}-policy-index"),
