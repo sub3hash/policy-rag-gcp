@@ -3,88 +3,52 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Policy Assistant</title>
-<style>
-  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#6b7280; --accent:#1a73e8; --line:#e3e6eb; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
-  main { max-width: 760px; margin: 0 auto; height: 100vh; display:flex; flex-direction:column; padding: 16px; }
-  header h1 { font-size: 20px; margin: 4px 0; }
-  header p { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
-  #log { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:12px; padding: 8px 0; }
-  .msg { max-width: 88%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; word-wrap: break-word; }
-  .user { align-self:flex-end; background: var(--accent); color:#fff; }
-  .bot { align-self:flex-start; background: var(--card); border:1px solid var(--line); }
-  .sources { margin-top: 8px; font-size: 12px; color: var(--muted); border-top:1px solid var(--line); padding-top:6px; }
-  .examples { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
-  .examples button { border:1px solid var(--line); background:var(--card); border-radius:16px; padding:4px 10px; font-size:13px; cursor:pointer; }
-  form { display:flex; gap:8px; }
-  textarea { flex:1; resize:none; height:48px; padding:10px; border:1px solid var(--line); border-radius:10px; font:inherit; }
-  button[type=submit] { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:0 18px; font-weight:600; cursor:pointer; }
-  button:disabled { opacity:.6; cursor:wait; }
-</style>
+<title>Policy Desk · Nimbus Tech</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bangers&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-<main>
-  <header>
-    <h1>Policy Assistant</h1>
-    <p>Ask whether something is allowed under company policy. Answers come only from the policy documents, with sources.</p>
+<div class="page">
+  <header class="masthead">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 64 64" width="56" height="56">
+        <path d="M32 4 L56 13 V31 C56 46 45 56 32 60 C19 56 8 46 8 31 V13 Z" fill="#1E5EFF" stroke="#14213D" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M21 32 L29 40 L44 23" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="50" cy="12" r="7" fill="#FF7A1A" stroke="#14213D" stroke-width="3"/>
+      </svg>
+    </div>
+    <div class="brand">
+      <h1>Policy Desk</h1>
+      <p>Ask before you act. Every answer comes from Nimbus Tech policy, with the policy named.</p>
+    </div>
+    <button class="ghost" id="new-chat" type="button">New chat</button>
   </header>
-  <div class="examples" id="examples">
-    <button>Can I work from another country for two weeks?</button>
-    <button>What is the minimum password length?</button>
-    <button>Can I use my personal laptop to access source code?</button>
-    <button>How many leave days can I carry forward?</button>
-  </div>
-  <div id="log" aria-live="polite"></div>
-  <form id="form">
-    <textarea id="q" placeholder="Type your question…" maxlength="2000" required></textarea>
-    <button type="submit" id="send">Send</button>
-  </form>
-</main>
-<script>
-  const log = document.getElementById("log"), form = document.getElementById("form"),
-        q = document.getElementById("q"), send = document.getElementById("send");
-  let sessionId = null;
 
-  function add(text, cls, sources) {
-    const div = document.createElement("div");
-    div.className = "msg " + cls;
-    // Render **bold** only; everything else stays plain text (no HTML injection).
-    text.split(/(\*\*[^*]+\*\*)/g).forEach(part => {
-      if (/^\*\*[^*]+\*\*$/.test(part)) { const b = document.createElement("b"); b.textContent = part.slice(2, -2); div.appendChild(b); }
-      else div.appendChild(document.createTextNode(part));
-    });
-    if (sources && sources.length) {
-      const s = document.createElement("div");
-      s.className = "sources";
-      s.textContent = "Retrieved: " + sources.map(x => x.title + (x.section ? " › " + x.section : "")).join(" · ");
-      div.appendChild(s);
-    }
-    log.appendChild(div);
-    log.scrollTop = log.scrollHeight;
-  }
+  <main class="panel" id="panel">
+    <div class="log" id="log" aria-live="polite" aria-busy="false">
+      <section class="empty" id="empty">
+        <div class="balloon bot intro">
+          <p><b>What do you want to check?</b> Describe what you're planning, and I'll tell you whether policy allows it.</p>
+        </div>
+        <div class="starters" role="list">
+          <button role="listitem" class="starter s-blue">Can I work from another country for two weeks?</button>
+          <button role="listitem" class="starter s-orange">Can I use my personal laptop to access source code?</button>
+          <button role="listitem" class="starter s-yellow">A vendor offered me a gift worth INR 5,000. Can I accept it?</button>
+          <button role="listitem" class="starter s-white">How many leave days can I carry forward?</button>
+        </div>
+      </section>
+    </div>
 
-  async function ask(message) {
-    add(message, "user");
-    send.disabled = true;
-    try {
-      const res = await fetch("/api/chat", {
-        method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({message, session_id: sessionId}),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || res.statusText);
-      sessionId = data.session_id;
-      add(data.answer || "(no answer)", "bot", data.sources);
-    } catch (e) {
-      add("Sorry, something went wrong: " + e.message, "bot");
-    } finally { send.disabled = false; q.focus(); }
-  }
-
-  form.addEventListener("submit", e => { e.preventDefault(); const m = q.value.trim(); if (m) { q.value = ""; ask(m); } });
-  q.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
-  document.getElementById("examples").addEventListener("click", e => { if (e.target.tagName === "BUTTON") ask(e.target.textContent); });
-</script>
+    <form class="composer" id="form">
+      <label class="sr-only" for="q">Your question</label>
+      <textarea id="q" rows="1" maxlength="2000" placeholder="Can I…?" required></textarea>
+      <button type="submit" class="ask" id="send">Ask</button>
+    </form>
+    <p class="fineprint">Answers can be wrong. For decisions that matter, confirm with HR or the IT service desk.</p>
+  </main>
+</div>
+<script src="/static/app.js"></script>
 </body>
 </html>

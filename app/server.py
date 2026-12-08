@@ -1,4 +1,4 @@
-"""FastAPI server: chat API + web UI, running the ADK agent."""
+"""FastAPI server: chat API (plain + streaming) and web UI, running the ADK agent."""
 
 from __future__ import annotations
 
@@ -6,12 +6,14 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from google.adk.agents.run_config import RunConfig, StreamingMode
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
@@ -66,6 +68,95 @@ class ChatResponse(BaseModel):
     sources: list[Source]
 
 
+def _text(event) -> str:
+    if not event.content or not event.content.parts:
+        return ""
+    return "".join(p.text or "" for p in event.content.parts if p.text and not p.thought)
+
+
+async def run_turn(
+    runner: Runner, req: ChatRequest, user_id: str, streaming: bool
+) -> AsyncIterator[dict]:
+    """Run one chat turn and yield UI events:
+
+    {"type": "session", "session_id"}        first, always
+    {"type": "status", "text"}               the agent is searching
+    {"type": "delta", "text"}                answer text as it is generated
+    {"type": "done", "answer", "sources"}    last, with the full answer
+    """
+    svc = runner.session_service
+    session = None
+    if req.session_id:
+        session = await svc.get_session(
+            app_name=APP_NAME, user_id=user_id, session_id=req.session_id
+        )
+    if session is None:
+        session = await svc.create_session(
+            app_name=APP_NAME, user_id=user_id, session_id=req.session_id or uuid.uuid4().hex
+        )
+    yield {"type": "session", "session_id": session.id}
+
+    started = time.perf_counter()
+    first_token_ms = None
+    answer, streamed, sources, tool_calls, tokens = "", "", {}, 0, 0
+    run_config = RunConfig(streaming_mode=StreamingMode.SSE if streaming else StreamingMode.NONE)
+
+    async for event in runner.run_async(
+        user_id=user_id,
+        session_id=session.id,
+        new_message=types.Content(role="user", parts=[types.Part(text=req.message)]),
+        run_config=run_config,
+    ):
+        for call in event.get_function_calls():
+            tool_calls += 1
+            streamed = ""  # text before a tool call isn't the answer
+            query = (call.args or {}).get("query", "")
+            yield {"type": "status", "text": f"Searching the policies for “{query}”"}
+        for fr in event.get_function_responses():
+            for r in (fr.response or {}).get("results", []):
+                key = (r.get("source"), r.get("section"))
+                if key not in sources or r["score"] > sources[key]["score"]:
+                    sources[key] = r
+        if event.usage_metadata and event.usage_metadata.total_token_count:
+            tokens += event.usage_metadata.total_token_count
+
+        text = _text(event)
+        if event.partial:
+            # SSE mode: each partial event carries the next chunk of text.
+            if text:
+                first_token_ms = first_token_ms or round((time.perf_counter() - started) * 1000)
+                streamed += text
+                yield {"type": "delta", "text": text}
+        elif event.is_final_response() and text:
+            # The final event repeats the whole text; only send what wasn't streamed.
+            if text.startswith(streamed):
+                rest = text[len(streamed) :]
+                if rest:
+                    yield {"type": "delta", "text": rest}
+            answer, streamed = text, ""
+
+    cited = [
+        Source(**{k: v for k, v in s.items() if k in Source.model_fields}).model_dump()
+        for s in sorted(sources.values(), key=lambda s: -s["score"])
+    ]
+    log.info(
+        "chat",
+        extra={
+            "fields": {
+                "session_id": session.id,
+                "streaming": streaming,
+                "latency_ms": round((time.perf_counter() - started) * 1000),
+                "first_token_ms": first_token_ms,
+                "tool_calls": tool_calls,
+                "total_tokens": tokens,
+                "sources": [f"{k[0]}#{k[1]}" for k in sources],
+                "answer_chars": len(answer),
+            }
+        },
+    )
+    yield {"type": "done", "answer": answer.strip(), "sources": cited}
+
+
 def create_app(runner: Runner | None = None, load_index: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -74,7 +165,7 @@ def create_app(runner: Runner | None = None, load_index: bool = True) -> FastAPI
             holder.start_background_refresh()
         yield
 
-    app = FastAPI(title="Policy Assistant", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Policy Assistant", version="0.2.0", lifespan=lifespan)
 
     if runner is None:
         from policy_agent.agent import root_agent
@@ -83,6 +174,10 @@ def create_app(runner: Runner | None = None, load_index: bool = True) -> FastAPI
             app_name=APP_NAME, agent=root_agent, session_service=InMemorySessionService()
         )
     app.state.runner = runner
+
+    def user_of(request: Request) -> str:
+        # Behind IAP, Cloud Run receives the signed-in user's email in this header.
+        return request.headers.get("X-Goog-Authenticated-User-Email", "anonymous")
 
     @app.get("/healthz")
     def healthz():
@@ -97,59 +192,38 @@ def create_app(runner: Runner | None = None, load_index: bool = True) -> FastAPI
 
     @app.post("/api/chat", response_model=ChatResponse)
     async def chat(req: ChatRequest, request: Request):
-        # Behind IAP, Cloud Run receives the signed-in user's email in this header.
-        user_id = request.headers.get("X-Goog-Authenticated-User-Email", "anonymous")
-        svc = runner.session_service
-        session = None
-        if req.session_id:
-            session = await svc.get_session(
-                app_name=APP_NAME, user_id=user_id, session_id=req.session_id
-            )
-        if session is None:
-            session = await svc.create_session(
-                app_name=APP_NAME, user_id=user_id, session_id=req.session_id or uuid.uuid4().hex
-            )
-
-        started = time.perf_counter()
-        answer, sources, tool_calls, tokens = "", {}, 0, 0
+        """Whole answer in one response (used by scripts and evals)."""
+        session_id, done = None, None
         try:
-            async for event in runner.run_async(
-                user_id=user_id,
-                session_id=session.id,
-                new_message=types.Content(role="user", parts=[types.Part(text=req.message)]),
-            ):
-                tool_calls += len(event.get_function_calls())
-                for fr in event.get_function_responses():
-                    for r in (fr.response or {}).get("results", []):
-                        key = (r.get("source"), r.get("section"))
-                        if key not in sources or r["score"] > sources[key]["score"]:
-                            sources[key] = r
-                if event.usage_metadata and event.usage_metadata.total_token_count:
-                    tokens += event.usage_metadata.total_token_count
-                if event.is_final_response() and event.content and event.content.parts:
-                    answer = "".join(p.text or "" for p in event.content.parts if not p.thought)
+            async for ev in run_turn(runner, req, user_of(request), streaming=False):
+                if ev["type"] == "session":
+                    session_id = ev["session_id"]
+                elif ev["type"] == "done":
+                    done = ev
         except Exception as e:
             log.exception("agent run failed")
             raise HTTPException(status_code=502, detail="The assistant failed to answer.") from e
+        return ChatResponse(session_id=session_id, answer=done["answer"], sources=done["sources"])
 
-        log.info(
-            "chat",
-            extra={
-                "fields": {
-                    "session_id": session.id,
-                    "latency_ms": round((time.perf_counter() - started) * 1000),
-                    "tool_calls": tool_calls,
-                    "total_tokens": tokens,
-                    "sources": [f"{k[0]}#{k[1]}" for k in sources],
-                    "answer_chars": len(answer),
-                }
-            },
+    @app.post("/api/chat/stream")
+    async def chat_stream(req: ChatRequest, request: Request):
+        """Server-Sent Events: the answer arrives token by token."""
+        user_id = user_of(request)
+
+        async def sse():
+            try:
+                async for ev in run_turn(runner, req, user_id, streaming=True):
+                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+            except Exception:
+                log.exception("agent run failed")
+                err = {"type": "error", "message": "The assistant couldn't finish this answer."}
+                yield f"data: {json.dumps(err)}\n\n"
+
+        return StreamingResponse(
+            sse(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-        cited = [
-            Source(**{k: v for k, v in s.items() if k in Source.model_fields})
-            for s in sorted(sources.values(), key=lambda s: -s["score"])
-        ]
-        return ChatResponse(session_id=session.id, answer=answer.strip(), sources=cited)
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 

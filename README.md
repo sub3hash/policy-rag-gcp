@@ -28,8 +28,10 @@ The sample policies in `sample_docs/` belong to a fictional company, Nimbus Tech
                          │  downloaded at startup, re-checked every 5 min
                          ▼
   browser ──► Cloud Run service (FastAPI)
-              /           chat UI
-              /api/chat   ADK Runner → policy_agent ──► search_policies tool ──► Chroma
+              /                  chat UI (streams answers as they're generated)
+              /api/chat/stream   Server-Sent Events: status, text chunks, sources
+              /api/chat          whole answer as JSON (scripts, evals)
+                     ADK Runner → policy_agent ──► search_policies tool ──► Chroma
                                        └─► Gemini: verdict + answer + "Sources:"
               /healthz /readyz
 ```
