@@ -88,5 +88,11 @@ root_agent = Agent(
         temperature=settings.temperature,
         seed=settings.seed,
         max_output_tokens=settings.max_output_tokens,
+        # Less silent thinking before the first word, so streaming starts sooner.
+        thinking_config=types.ThinkingConfig(
+            thinking_level=types.ThinkingLevel(settings.thinking_level.upper())
+        )
+        if settings.thinking_level not in ("", "default")
+        else None,
     ),
 )

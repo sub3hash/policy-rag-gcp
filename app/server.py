@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -25,6 +26,8 @@ from evals.metrics import is_refusal, verdict_of
 
 APP_NAME = "policy_agent"
 STATIC = Path(__file__).parent / "static"
+# Pages always revalidate, so a new deploy's JS/CSS (versioned URLs) loads right away.
+NO_CACHE = {"Cache-Control": "no-cache"}
 
 
 class JsonFormatter(logging.Formatter):
@@ -68,6 +71,14 @@ class ChatResponse(BaseModel):
     session_id: str
     answer: str
     sources: list[Source]
+
+
+_WORD = re.compile(r"\S+\s*|\s+")
+
+
+def _words(text: str) -> list[str]:
+    """Split a model chunk into words (each keeps its trailing space)."""
+    return _WORD.findall(text)
 
 
 def _text(event) -> str:
@@ -124,13 +135,14 @@ async def run_turn(
                 if text:
                     first_token_ms = first_token_ms or round((time.perf_counter() - started) * 1000)
                     streamed += text
-                    yield {"type": "delta", "text": text}
+                    for word in _words(text):
+                        yield {"type": "delta", "text": word}
             elif event.is_final_response() and text:
                 # The final event repeats the whole text; only send what wasn't streamed.
                 if text.startswith(streamed):
                     rest = text[len(streamed) :]
-                    if rest:
-                        yield {"type": "delta", "text": rest}
+                    for word in _words(rest):
+                        yield {"type": "delta", "text": word}
                 answer, streamed = text, ""
     except Exception:
         LIVE.record(
@@ -248,6 +260,9 @@ def create_app(
         user_id = user_of(request)
 
         async def sse():
+            # ~2 KB comment first: some proxies hold a response until they have this much,
+            # which would make the answer appear all at once.
+            yield ": " + " " * 2048 + "\n\n"
             try:
                 async for ev in run_turn(runner, req, user_id, streaming=True):
                     yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
@@ -259,7 +274,11 @@ def create_app(
         return StreamingResponse(
             sse(),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
+            },
         )
 
     # Health dashboard
@@ -280,13 +299,13 @@ def create_app(
 
     @app.get("/health")
     def health_page():
-        return FileResponse(STATIC / "health.html")
+        return FileResponse(STATIC / "health.html", headers=NO_CACHE)
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html")
+        return FileResponse(STATIC / "index.html", headers=NO_CACHE)
 
     return app
 

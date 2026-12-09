@@ -91,6 +91,27 @@
     return t;
   }
 
+  // Reveals streamed words one at a time at a steady pace. Gemini often sends several
+  // words per chunk; this keeps the "typing" smooth and speeds up if words pile up.
+  function makeTyper(target, onTick) {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const queue = [];
+    let shown = "", timer = null, waiters = [];
+    const render = () => { const t = target(); if (t) { t.replaceChildren(); inline(t, shown); } onTick(); };
+    const tick = () => {
+      // One word per tick (~25 words/s); only a long backlog (60+ words) speeds it up.
+      const n = reduce ? queue.length : queue.length > 60 ? Math.ceil(queue.length / 40) : 1;
+      shown += queue.splice(0, n).join("");
+      render();
+      if (!queue.length) { clearInterval(timer); timer = null; waiters.splice(0).forEach((w) => w()); }
+    };
+    return {
+      push(word) { queue.push(word); if (!timer) timer = setInterval(tick, reduce ? 0 : 40); },
+      drain() { return queue.length || timer ? new Promise((r) => waiters.push(r)) : Promise.resolve(); },
+      get text() { return shown + queue.join(""); },
+    };
+  }
+
   async function ask(message) {
     if (busy) return;
     busy = true;
@@ -100,7 +121,8 @@
     addUser(message);
 
     const status = thinking("Reading your question");
-    let bot = null, text = null, caret = null, streamed = "";
+    let bot = null, text = null, caret = null;
+    const typer = makeTyper(() => text, scroll);
     scroll();
 
     const ensureBot = () => {
@@ -144,13 +166,12 @@
           else if (ev.type === "status") status.querySelector(".label").textContent = ev.text;
           else if (ev.type === "delta") {
             ensureBot();
-            streamed += ev.text;
-            text.replaceChildren();
-            inline(text, streamed);
+            typer.push(ev.text);
           } else if (ev.type === "done") {
             ensureBot();
+            await typer.drain(); // let the last words finish typing before tidying up
             caret.remove();
-            renderAnswer(bot, ev.answer || streamed || "No answer came back. Ask again.", ev.sources || []);
+            renderAnswer(bot, ev.answer || typer.text || "No answer came back. Ask again.", ev.sources || []);
           } else if (ev.type === "error") {
             throw new Error(ev.message);
           }

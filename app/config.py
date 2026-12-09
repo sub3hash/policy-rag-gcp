@@ -46,6 +46,7 @@ class Settings:
     temperature: float
     seed: int
     max_output_tokens: int
+    thinking_level: str  # minimal | low | medium | high | "" (model default)
     # Retrieval
     top_k: int
     min_score: float
@@ -86,6 +87,7 @@ def get_settings() -> Settings:
         temperature=float(_env("TEMPERATURE", "0")),
         seed=int(_env("SEED", "42")),
         max_output_tokens=int(_env("MAX_OUTPUT_TOKENS", "1024")),
+        thinking_level=_env("THINKING_LEVEL", "low").lower(),
         top_k=int(_env("TOP_K", "5")),
         min_score=float(_env("MIN_SCORE", "0.35")),
         chunk_size=int(_env("CHUNK_SIZE", "1200")),
