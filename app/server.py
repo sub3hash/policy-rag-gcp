@@ -20,6 +20,8 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from app.retrieval import get_holder
+from app.telemetry import LIVE, Turn
+from evals.metrics import is_refusal, verdict_of
 
 APP_NAME = "policy_agent"
 STATIC = Path(__file__).parent / "static"
@@ -101,39 +103,48 @@ async def run_turn(
     answer, streamed, sources, tool_calls, tokens = "", "", {}, 0, 0
     run_config = RunConfig(streaming_mode=StreamingMode.SSE if streaming else StreamingMode.NONE)
 
-    async for event in runner.run_async(
-        user_id=user_id,
-        session_id=session.id,
-        new_message=types.Content(role="user", parts=[types.Part(text=req.message)]),
-        run_config=run_config,
-    ):
-        for call in event.get_function_calls():
-            tool_calls += 1
-            streamed = ""  # text before a tool call isn't the answer
-            query = (call.args or {}).get("query", "")
-            yield {"type": "status", "text": f"Searching the policies for “{query}”"}
-        for fr in event.get_function_responses():
-            for r in (fr.response or {}).get("results", []):
-                key = (r.get("source"), r.get("section"))
-                if key not in sources or r["score"] > sources[key]["score"]:
-                    sources[key] = r
-        if event.usage_metadata and event.usage_metadata.total_token_count:
-            tokens += event.usage_metadata.total_token_count
+    try:
+        async for event in _events(runner, user_id, session.id, req.message, run_config):
+            for call in event.get_function_calls():
+                tool_calls += 1
+                streamed = ""  # text before a tool call isn't the answer
+                query = (call.args or {}).get("query", "")
+                yield {"type": "status", "text": f"Searching the policies for “{query}”"}
+            for fr in event.get_function_responses():
+                for r in (fr.response or {}).get("results", []):
+                    key = (r.get("source"), r.get("section"))
+                    if key not in sources or r["score"] > sources[key]["score"]:
+                        sources[key] = r
+            if event.usage_metadata and event.usage_metadata.total_token_count:
+                tokens += event.usage_metadata.total_token_count
 
-        text = _text(event)
-        if event.partial:
-            # SSE mode: each partial event carries the next chunk of text.
-            if text:
-                first_token_ms = first_token_ms or round((time.perf_counter() - started) * 1000)
-                streamed += text
-                yield {"type": "delta", "text": text}
-        elif event.is_final_response() and text:
-            # The final event repeats the whole text; only send what wasn't streamed.
-            if text.startswith(streamed):
-                rest = text[len(streamed) :]
-                if rest:
-                    yield {"type": "delta", "text": rest}
-            answer, streamed = text, ""
+            text = _text(event)
+            if event.partial:
+                # SSE mode: each partial event carries the next chunk of text.
+                if text:
+                    first_token_ms = first_token_ms or round((time.perf_counter() - started) * 1000)
+                    streamed += text
+                    yield {"type": "delta", "text": text}
+            elif event.is_final_response() and text:
+                # The final event repeats the whole text; only send what wasn't streamed.
+                if text.startswith(streamed):
+                    rest = text[len(streamed) :]
+                    if rest:
+                        yield {"type": "delta", "text": rest}
+                answer, streamed = text, ""
+    except Exception:
+        LIVE.record(
+            Turn(
+                time.time(),
+                round((time.perf_counter() - started) * 1000),
+                first_token_ms,
+                tokens,
+                tool_calls,
+                streaming,
+                error=True,
+            )
+        )
+        raise
 
     cited = [
         Source(**{k: v for k, v in s.items() if k in Source.model_fields}).model_dump()
@@ -154,10 +165,36 @@ async def run_turn(
             }
         },
     )
+    LIVE.record(
+        Turn(
+            ts=time.time(),
+            latency_ms=round((time.perf_counter() - started) * 1000),
+            first_token_ms=first_token_ms,
+            tokens=tokens,
+            tool_calls=tool_calls,
+            streaming=streaming,
+            refusal=is_refusal(answer),
+            verdict=verdict_of(answer),
+        )
+    )
     yield {"type": "done", "answer": answer.strip(), "sources": cited}
 
 
-def create_app(runner: Runner | None = None, load_index: bool = True) -> FastAPI:
+def _events(runner: Runner, user_id: str, session_id: str, message: str, run_config: RunConfig):
+    return runner.run_async(
+        user_id=user_id,
+        session_id=session_id,
+        new_message=types.Content(role="user", parts=[types.Part(text=message)]),
+        run_config=run_config,
+    )
+
+
+def create_app(
+    runner: Runner | None = None,
+    load_index: bool = True,
+    health_check=None,
+    run_store=None,
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if load_index:
@@ -224,6 +261,26 @@ def create_app(runner: Runner | None = None, load_index: bool = True) -> FastAPI
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    # Health dashboard
+    from app.config import get_settings
+    from app.health_api import build_router
+    from evals.health import HealthCheck
+    from evals.store import get_store
+
+    settings = get_settings()
+    app.include_router(
+        build_router(
+            settings,
+            make_check=health_check or (lambda store: HealthCheck(settings, store)),
+            store_factory=run_store or (lambda: get_store(settings)),
+            holder_getter=get_holder if load_index else None,
+        )
+    )
+
+    @app.get("/health")
+    def health_page():
+        return FileResponse(STATIC / "health.html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 

@@ -48,7 +48,7 @@ class PolicyRetriever:
         self.top_k = top_k
         self.min_score = min_score
 
-    def search(self, query: str) -> list[Chunk]:
+    def search(self, query: str, apply_min_score: bool = True) -> list[Chunk]:
         query = query.strip()
         if not query:
             return []
@@ -66,7 +66,7 @@ class PolicyRetriever:
             strict=True,
         ):
             score = round(1.0 - float(dist), 4)  # cosine distance -> similarity
-            if score < self.min_score:
+            if apply_min_score and score < self.min_score:
                 continue
             page = meta.get("page")
             chunks.append(

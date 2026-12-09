@@ -10,6 +10,7 @@ ADK passes these functions no threshold, so each one decides pass/fail itself.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from google.adk.evaluation.eval_case import (
@@ -22,7 +23,27 @@ from google.adk.evaluation.eval_metrics import EvalMetric, EvalStatus
 from google.adk.evaluation.evaluator import EvaluationResult, PerInvocationResult
 
 TOOL = "search_policies"
-THRESHOLDS = {"policy_tool_called": 1.0, "source_recall": 0.8, "cites_sources": 0.8}
+THRESHOLDS = {
+    "policy_tool_called": 1.0,
+    "source_recall": 0.8,
+    "cites_sources": 0.8,
+    "verdict_accuracy": 0.9,
+    "refusal_correct": 1.0,
+}
+NOT_FOUND = re.compile(r"couldn.?t find|not (?:covered|found) in (?:the )?(?:company )?polic", re.I)
+_VERDICT = re.compile(
+    r"verdict:?\s*\**\s*(allowed with approval|not allowed|not covered|allowed)", re.I
+)
+
+
+def verdict_of(text: str) -> str | None:
+    """'**Verdict:** Not allowed ...' -> 'not allowed'; None when there's no verdict line."""
+    m = _VERDICT.search(text or "")
+    return m.group(1).lower() if m else None
+
+
+def is_refusal(text: str) -> bool:
+    return bool(NOT_FOUND.search(text or ""))
 
 
 def _sources(inv: Invocation | None) -> dict[str, str]:
@@ -124,3 +145,36 @@ def cites_sources(
         return sum(t.lower() in answer for t in gold_titles) / len(gold_titles)
 
     return _aggregate("cites_sources", actual_invocations, expected_invocations, score)
+
+
+def verdict_accuracy(
+    eval_metric: EvalMetric,
+    actual_invocations: list[Invocation],
+    expected_invocations: list[Invocation] | None,
+    conversation_scenario: ConversationScenario | None = None,
+) -> EvaluationResult:
+    """The verdict line matches the gold verdict. Cases without a gold verdict count as 1.0."""
+
+    def score(a: Invocation, e: Invocation | None) -> float:
+        gold = verdict_of(_text(e)) if e else None
+        if gold is None:
+            return 1.0
+        return float(verdict_of(_text(a)) == gold)
+
+    return _aggregate("verdict_accuracy", actual_invocations, expected_invocations, score)
+
+
+def refusal_correct(
+    eval_metric: EvalMetric,
+    actual_invocations: list[Invocation],
+    expected_invocations: list[Invocation] | None,
+    conversation_scenario: ConversationScenario | None = None,
+) -> EvaluationResult:
+    """Says "couldn't find" exactly when the gold answer does (no guessing, no false refusals)."""
+
+    def score(a: Invocation, e: Invocation | None) -> float:
+        if e is None:
+            return 1.0
+        return float(is_refusal(_text(a)) == is_refusal(_text(e)))
+
+    return _aggregate("refusal_correct", actual_invocations, expected_invocations, score)

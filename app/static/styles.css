@@ -46,6 +46,8 @@ button, textarea { font: inherit; color: inherit; }
   border: var(--line); background: var(--paper); border-radius: 10px;
   padding: 6px 14px; font-weight: 700; cursor: pointer; box-shadow: 3px 3px 0 var(--ink);
 }
+.nav { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.nav a.ghost { text-decoration: none; color: var(--ink); }
 .ghost:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
 
 /* The comic panel that holds the conversation */

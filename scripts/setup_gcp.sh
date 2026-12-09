@@ -7,6 +7,7 @@ PROJECT_ID="${PROJECT_ID:?set PROJECT_ID}"
 REGION="${REGION:-us-central1}"
 DOCS_BUCKET="${DOCS_BUCKET:-${PROJECT_ID}-policy-docs}"
 INDEX_BUCKET="${INDEX_BUCKET:-${PROJECT_ID}-policy-index}"
+EVAL_BUCKET="${EVAL_BUCKET:-${PROJECT_ID}-policy-evals}"
 REPO="${REPO:-policy-rag}"
 
 gcloud config set project "$PROJECT_ID"
@@ -16,7 +17,7 @@ gcloud services enable run.googleapis.com aiplatform.googleapis.com storage.goog
   artifactregistry.googleapis.com cloudbuild.googleapis.com cloudscheduler.googleapis.com
 
 echo "==> Buckets (uniform access, versioning on so old docs/indexes can be restored)"
-for b in "$DOCS_BUCKET" "$INDEX_BUCKET"; do
+for b in "$DOCS_BUCKET" "$INDEX_BUCKET" "$EVAL_BUCKET"; do
   gcloud storage buckets describe "gs://$b" >/dev/null 2>&1 || \
     gcloud storage buckets create "gs://$b" --location="$REGION" --uniform-bucket-level-access
   gcloud storage buckets update "gs://$b" --versioning
@@ -47,6 +48,9 @@ SCHED_SA="policy-scheduler@${PROJECT_ID}.iam.gserviceaccount.com"
 # API: read the index, call Gemini.
 gcloud storage buckets add-iam-policy-binding "gs://$INDEX_BUCKET" \
   --member="serviceAccount:$API_SA" --role=roles/storage.objectViewer
+# API + evals job: save and read health-check runs.
+gcloud storage buckets add-iam-policy-binding "gs://$EVAL_BUCKET" \
+  --member="serviceAccount:$API_SA" --role=roles/storage.objectAdmin
 # Ingestion: read docs, write the index, call embeddings.
 gcloud storage buckets add-iam-policy-binding "gs://$DOCS_BUCKET" \
   --member="serviceAccount:$INGEST_SA" --role=roles/storage.objectViewer

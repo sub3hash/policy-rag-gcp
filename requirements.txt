@@ -1,4 +1,4 @@
-google-adk==2.16.0
+google-adk[eval]==2.16.0
 google-genai==3.8.0
 google-cloud-storage>=2.18,<4
 chromadb==1.5.9

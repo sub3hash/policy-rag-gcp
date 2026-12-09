@@ -99,6 +99,36 @@ Update policies at any time with `upload_docs.sh`, then wait for the nightly run
 
 Gemini 3 models are tuned for the default temperature. If you see odd output at `TEMPERATURE=0`, raise it and rely on the evals to check consistency.
 
+## Health dashboard
+
+Open `/health` on the running app (for example http://localhost:8080/health).
+
+- **Quick check** (about 10 seconds, no chat-model calls beyond one ping):
+  - **System checks:** index loaded, chunk and policy counts, query and index vectors the same size, index age, Gemini reachable.
+  - **Search quality on the golden set:** hit@1, hit@5, recall@5, precision@5, MRR and nDCG@5, plus how much higher answerable questions score than unanswerable ones.
+- **Full eval** (a few minutes): the quick check plus the real agent on every golden case, twice. It runs through ADK's own eval engine (`LocalEvalService`) with every metric in `evals/data/test_config.json`:
+  - **LLM-judge metrics:** correctness, groundedness, a quality and safety rubric, and a search-behaviour rubric.
+  - **Custom metrics:** searched when needed, found the right policy, cites sources, correct verdict, correct "not found".
+  - **Efficiency:** seconds, tokens, model calls and searches per answer.
+  - **Consistency:** whether answers stay the same across the repeated runs.
+- **Live traffic:** questions, errors, median and p95 answer time, time to first words, tokens, the "not found" rate and questions per minute. These are counted per server instance; Cloud Logging has the full history.
+- **History and trends:** every run is saved, with trend lines and a per-question table you can open to read each answer.
+
+Overall status is **Healthy**, **Degraded** (a quality metric is below target) or **Failing** (a system check failed or the check itself errored).
+
+Where it runs:
+
+| | Locally | On Cloud Run |
+|---|---|---|
+| Quick check | inside the request | inside the request |
+| Full eval | background task in the app | `policy-evals` Cloud Run job (a service gets no CPU between requests) |
+| Results | `/tmp/policy-evals` | `gs://<project>-policy-evals/runs/` |
+| Schedule | none | full eval nightly at 03:00 (`EVAL_SCHEDULE`) |
+
+From a terminal: `python -m evals --mode quick` or `python -m evals --mode full`.
+
+Starting a check costs Gemini calls, so set `ADMIN_TOKEN` for any public deployment. `deploy.sh` generates one when `ALLOW_PUBLIC=true`, and the dashboard asks for it. Viewing results needs no token.
+
 ## Evaluation
 
 Unit tests (`make test`) cover loaders, chunking, incremental ingestion, retrieval, the GCS snapshot round-trip, the API, the tool and the custom metrics. They need no cloud access.

@@ -17,6 +17,7 @@ RUN pip install -r requirements.txt
 COPY app ./app
 COPY ingestion ./ingestion
 COPY policy_agent ./policy_agent
+COPY evals ./evals
 
 RUN useradd --create-home --uid 10001 appuser
 USER appuser

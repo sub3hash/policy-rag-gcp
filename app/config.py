@@ -53,6 +53,13 @@ class Settings:
     chunk_overlap: int
     # Serving
     index_refresh_seconds: int
+    # Health checks / evals
+    eval_bucket: str
+    local_eval_dir: str
+    eval_executor: str  # inprocess | cloudrun_job
+    eval_job: str
+    run_region: str
+    admin_token: str
 
     @property
     def index_uri(self) -> str:
@@ -84,4 +91,10 @@ def get_settings() -> Settings:
         chunk_size=int(_env("CHUNK_SIZE", "1200")),
         chunk_overlap=int(_env("CHUNK_OVERLAP", "200")),
         index_refresh_seconds=int(_env("INDEX_REFRESH_SECONDS", "300")),
+        eval_bucket=_env("EVAL_BUCKET", f"{project}-policy-evals"),
+        local_eval_dir=_env("LOCAL_EVAL_DIR", "/tmp/policy-evals"),
+        eval_executor=_env("EVAL_EXECUTOR", "inprocess"),
+        eval_job=_env("EVAL_JOB", "policy-evals"),
+        run_region=_env("RUN_REGION", "us-central1"),
+        admin_token=_env("ADMIN_TOKEN", ""),
     )
